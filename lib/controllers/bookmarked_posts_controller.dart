@@ -54,14 +54,24 @@ class BookmarkedPostsController {
     List<BookmarkedPostsModel> listing = List.generate(allRows.length, (i) {
       return BookmarkedPostsModel(
           allRows[i]['id'],
-          allRows[i]['title'],
-          allRows[i]['subtitle'],
-          allRows[i]['imageUrl'],
-          allRows[i]['link'],
+          _cleanOldFormat(allRows[i]['title']),
+          _cleanOldFormat(allRows[i]['subtitle']),
+          _cleanOldFormat(allRows[i]['imageUrl']),
+          _cleanOldFormat(allRows[i]['link']),
       );
     });
     
     return listing;
+  }
+
+  /// Versões antigas do app gravavam os textos como `[<'texto'>]`, e `null` como
+  /// `[<'null'>]`. Isso mantém legíveis as notícias salvas nelas.
+  String? _cleanOldFormat(String? text) {
+    final old = RegExp(r"^\[<'(.*)'>\]$", dotAll: true).firstMatch(text ?? '');
+    if (old == null) {
+      return text;
+    }
+    return old.group(1) == 'null' ? null : old.group(1);
   }
 
   Future<BookmarkedPostsModel> get(int id) async {
