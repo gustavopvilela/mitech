@@ -11,7 +11,8 @@ class Authentications {
   // GENERAL SIGN OUT
   Future<void> signOut() async {
     await _firebaseAuth.signOut();
-    await GoogleSignIn().signOut();
+    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.signOut();
   }
   
 
@@ -38,18 +39,28 @@ class Authentications {
 
 
   // EMAIL AUTHENTICATIONS
-  Future signInWithGoogle() async {
+  // Returns null if the user cancels the sign in
+  Future<UserCredential?> signInWithGoogle() async {
+    await GoogleSignIn.instance.initialize();
+
     // Trigger authentication flow
-    final GoogleSignInAccount? googleUser = await GoogleSignIn(
-      scopes: ['email']
-    ).signIn();
+    final GoogleSignInAccount googleUser;
+    try {
+      googleUser = await GoogleSignIn.instance.authenticate(
+        scopeHint: ['email'],
+      );
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        return null;
+      }
+      rethrow;
+    }
 
     // Obtain the auth details from the request
-    final GoogleSignInAuthentication googleAuth = await googleUser!.authentication;
+    final GoogleSignInAuthentication googleAuth = googleUser.authentication;
 
     // Create a credential
     final credential = GoogleAuthProvider.credential(
-      accessToken: googleAuth.accessToken,
       idToken: googleAuth.idToken,
     );
 

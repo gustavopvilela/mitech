@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:mitech/controllers/authentications.dart';
-import 'package:mitech/pages/login/login_page.dart';
 import 'package:mitech/pages/navigation_bar.dart';
 
 class WidgetTree extends StatefulWidget {
