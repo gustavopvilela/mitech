@@ -1,230 +1,134 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:flutter_slidable/flutter_slidable.dart';
-import 'package:mitech/controllers/bookmarked_posts_controller.dart';
+import 'package:mitech/controllers/saved_news.dart';
 import 'package:mitech/models/bookmarked_posts_model.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:mitech/theme.dart';
+import 'package:mitech/widgets/app_snack_bar.dart';
+import 'package:mitech/widgets/message.dart';
+import 'package:mitech/widgets/open_link.dart';
+import 'package:mitech/widgets/story.dart';
 
 class Bookmarks extends StatefulWidget {
-  const Bookmarks({Key? key}) : super(key: key);
+  const Bookmarks({super.key});
 
   @override
   State<Bookmarks> createState() => _BookmarksState();
 }
 
 class _BookmarksState extends State<Bookmarks> {
-  static const String placeholderImg = 'assets/images/noImage.jpg';
-  List<Widget> _bookmarksListView = [];
-  List<BookmarkedPostsModel> _bookmarks = [];
+  final SavedNews _saved = SavedNews.instance;
+
+  bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
     super.initState();
-    _setListView();
+    _load();
   }
-  
+
+  Future<void> _load() async {
+    var failed = false;
+
+    try {
+      await _saved.load();
+    } catch (_) {
+      failed = true;
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _hasError = failed;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _remove(BookmarkedPostsModel item) async {
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      await _saved.remove(item);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          appSnackBar(
+            'Notícia removida.',
+            onUndo: () => _restore(messenger, item),
+          ),
+        );
+    } catch (_) {
+      messenger.showSnackBar(
+        appSnackBar('Não foi possível remover a notícia.'),
+      );
+    }
+  }
+
+  Future<void> _restore(
+    ScaffoldMessengerState messenger,
+    BookmarkedPostsModel item,
+  ) async {
+    try {
+      await _saved.restore(item);
+    } catch (_) {
+      messenger.showSnackBar(
+        appSnackBar('Não foi possível recuperar a notícia.'),
+      );
+    }
+  }
+
+  Widget _story(BookmarkedPostsModel item) {
+    return Story(
+      key: ValueKey(item.id),
+      title: item.title ?? '',
+      details: item.subtitle,
+      imageUrl: item.imageUrl,
+      onTap: () => openLink(context, item.link),
+      actions: [
+        StoryAction(
+          label: 'Remover',
+          icon: Icons.delete_outline,
+          color: AppColors.red,
+          onPressed: () => _remove(item),
+        ),
+        StoryAction.share(item.link ?? item.title ?? ''),
+      ],
+    );
+  }
+
+  Widget _body() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_hasError) {
+      return Message(
+        'Não foi possível abrir as notícias salvas.',
+        onPressed: _load,
+      );
+    }
+    return ListenableBuilder(
+      listenable: _saved,
+      builder: (context, child) {
+        final items = _saved.items;
+
+        if (items.isEmpty) {
+          return const Message(
+            'Você ainda não salvou nenhuma notícia. Toque em Salvar, embaixo '
+            'de uma notícia, para guardá-la aqui.',
+          );
+        }
+        return ListView.builder(
+          itemCount: items.length,
+          itemBuilder: (context, index) => _story(items[index]),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notícias salvas')
-      ),
-      body: _bookmarks.isEmpty ?
-        Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: const [
-              CircularProgressIndicator(),
-              SizedBox(height: 25,),
-              Text('Suas notícias salvas aparecerão aqui.',),
-            ],
-          ),
-        ) :
-        ListView.builder(
-          itemCount: _bookmarks.length,
-          itemBuilder: (BuildContext context, int index) {
-            return Slidable(
-              startActionPane: ActionPane(
-                motion: const DrawerMotion(),
-                children: [
-                  SlidableAction(
-                    onPressed: (context) {
-                      try {
-                        _deleteBookmark(_bookmarks[index].id!);
-                        print('Deletou!');
-                        
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            backgroundColor: Colors.red,
-                            dismissDirection: DismissDirection.startToEnd,
-                            behavior: SnackBarBehavior.floating,
-                            content: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: const [
-                                Icon(Icons.delete_sweep, color: Colors.white),
-                                SizedBox(width: 25,),
-                                Text(
-                                  'Notícia deletada!',
-                                  style: TextStyle(
-                                    fontFamily: 'San Francisco'
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }
-                      catch (_) {
-                        print('Erro!');
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            backgroundColor: Colors.orange.shade800,
-                            dismissDirection: DismissDirection.startToEnd,
-                            behavior: SnackBarBehavior.floating,
-                            content: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: const [
-                                Icon(Icons.error, color: Colors.white),
-                                SizedBox(width: 25,),
-                                Text(
-                                  'Erro: não foi possível deletar a notícia!',
-                                  style: TextStyle(
-                                    fontFamily: 'San Francisco'
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        );
-                      }
-                    },
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                    icon: Icons.delete,
-                    label: 'Deletar'
-                  ),
-
-                  SlidableAction(
-                  backgroundColor: Colors.yellow,
-                  foregroundColor: Colors.black,
-                  icon: Icons.share,
-                  label: 'Compartilhar',
-                  onPressed: (context) {
-                    shareLink(Share.share(_removeQuotationMarks(_bookmarks[index].link)));
-                  }
-              ),
-                ],
-              ),
-              child: _bookmarksListView[index],
-            );
-          },
-        ),
+      appBar: AppBar(title: const Text('Notícias salvas')),
+      body: _body(),
     );
-  }
-
-  _setListView() async {
-    _bookmarks = await BookmarkedPostsController().getAllList();
-    
-    setState(() {
-      try {
-        _bookmarksListView = _bookmarks.map((data) {
-          return ListTile(
-            title: title(_removeQuotationMarks(data.title.toString())),
-            subtitle: subtitle(_removeQuotationMarks(data.subtitle.toString())),
-            leading: thumbnail(_removeQuotationMarks(data.imageUrl.toString())),
-            trailing: const Icon(Icons.keyboard_arrow_right),
-            contentPadding: const EdgeInsets.all(5.0),
-            onTap: () => openFeed(_removeQuotationMarks(data.link.toString())),
-          );
-        }).toList();
-      } catch (_) {}
-    });
-  }
-
-  _deleteBookmark (int id) {
-    BookmarkedPostsController().delete(id);
-    setState(() {
-      _setListView();
-    });
-  }
-
-  _removeQuotationMarks (text) {
-    int firstQuote = text.indexOf('\'');
-    int lastQuote = text.lastIndexOf('\'');
-    
-    return text.substring(firstQuote + 1, lastQuote);
-  }
-  
-  shareLink (link) {
-    Share.share(link);
-  }
-
-  Text title (String? title) {
-    return Text(
-      title ?? '',
-      style: const TextStyle(
-        fontSize: 18.0,
-        fontWeight: FontWeight.w500,
-      ),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-
-  Text subtitle (String? subtitle) {
-    return Text(
-      subtitle ?? '',
-      style: const TextStyle(
-        fontSize: 14.0,
-        fontWeight: FontWeight.w100,
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
-
-  Padding thumbnail (String? imageUrl) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 15.0),
-      child: imageUrl != null ? CachedNetworkImage(
-        placeholder: (context, url) => Image.asset(placeholderImg),
-        imageUrl: imageUrl,
-        height: 100,
-        width: 100,
-        alignment: Alignment.center,
-        fit: BoxFit.cover,
-      ) :
-      SizedBox(
-        height: 100,
-        width: 100,
-        child: Image.asset(placeholderImg),
-      ),
-    );
-  }
-
-  Future<void> openFeed (String url) async {
-    final Uri uri = Uri.parse(url);
-    
-    if(!await launchUrl(uri, mode: LaunchMode.inAppWebView)) {
-      showDialog(
-        context: context,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: const Text('Erro ao carregar.'),
-            content: const Text('Tente novamente mais tarde.'),
-            actions: [
-              TextButton(
-                child: const Text('OK'),
-                onPressed: () {
-                  Navigator.pop(context);
-                },
-              ),
-            ],
-          );
-        }
-      );
-    }
   }
 }
